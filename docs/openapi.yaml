@@ -1,0 +1,342 @@
+openapi: 3.1.0
+info:
+  title: BE25 Employee Management API
+  version: 1.0.0
+  description: Employee Management API with Sanctum authentication, filtering, sorting, pagination, and department resources.
+servers:
+  - url: http://127.0.0.1:8026/api/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Authenticate and issue a bearer token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+                device_name: { type: string, maxLength: 100 }
+            example:
+              email: admin@be24.test
+              password: Admin@12345
+              device_name: Postman Admin
+      responses:
+        '200':
+          description: Token issued
+          content:
+            application/json:
+              example:
+                success: true
+                message: Login successful.
+                data:
+                  token: 1|plain-text-token
+                  token_type: Bearer
+                  expires_at: '2026-12-31T18:00:00.000000Z'
+                  user: { id: 1, name: BE24 Administrator, email: admin@be24.test, role: admin }
+                  abilities: [employees:read:any, employees:create, employees:update:any, employees:delete, departments:read]
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get the authenticated user
+      responses:
+        '200':
+          description: Authenticated user
+          content:
+            application/json:
+              example:
+                success: true
+                message: Authenticated user retrieved successfully.
+                data: { id: 1, name: BE24 Administrator, email: admin@be24.test, role: admin }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Revoke the current bearer token
+      responses:
+        '200':
+          description: Token revoked
+          content:
+            application/json:
+              example:
+                success: true
+                message: Logged out successfully. The current access token has been revoked.
+                data: null
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /employees:
+    get:
+      tags: [Employees]
+      summary: Search, filter, sort, and paginate employees
+      description: Search name OR email within a grouped condition. Different filter categories are combined with AND. `department_ids` matches any selected department.
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 100 }, description: Matches user name or email. }
+        - { name: department_id, in: query, schema: { type: integer, minimum: 1 }, description: One existing department; exclusive with department_ids. }
+        - name: department_ids[]
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 50
+            uniqueItems: true
+            items: { type: integer, minimum: 1 }
+          description: Multiple existing department IDs; matches any selected department.
+        - { name: designation, in: query, schema: { type: string, maxLength: 100 }, description: Exact designation match. }
+        - { name: joining_date_from, in: query, schema: { type: string, format: date }, description: Inclusive lower joining-date bound. }
+        - { name: joining_date_to, in: query, schema: { type: string, format: date }, description: Inclusive upper joining-date bound. }
+        - { name: employment_status, in: query, schema: { type: string, enum: [active, inactive, on_leave] } }
+        - { name: sort_by, in: query, schema: { type: string, enum: [name, joining_date, salary], default: name } }
+        - { name: sort_direction, in: query, schema: { type: string, enum: [asc, desc], default: asc } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+      responses:
+        '200':
+          description: Paginated employee resources
+          content:
+            application/json:
+              example:
+                success: true
+                message: Employees retrieved successfully.
+                data:
+                  - id: 1
+                    name: BE24 Sample Employee
+                    email: employee@be24.test
+                    phone: null
+                    designation: Software Engineer
+                    joining_date: '2024-01-15'
+                    salary: '85000.00'
+                    employment_status: active
+                    department: { id: 1, name: Engineering, description: Software development and engineering. }
+                links: { first: 'http://127.0.0.1:8026/api/v1/employees?page=1', last: 'http://127.0.0.1:8026/api/v1/employees?page=1', prev: null, next: null }
+                meta: { current_page: 1, from: 1, last_page: 1, path: 'http://127.0.0.1:8026/api/v1/employees', per_page: 10, to: 1, total: 1 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Employees]
+      summary: Create an employee
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password, password_confirmation, department_id, designation]
+              properties:
+                name: { type: string, maxLength: 255 }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                password_confirmation: { type: string }
+                phone: { type: [string, 'null'], maxLength: 30 }
+                department_id: { type: integer }
+                designation: { type: string, maxLength: 100 }
+                joining_date: { type: [string, 'null'], format: date }
+                salary: { type: [number, 'null'], minimum: 0 }
+                employment_status: { type: string, enum: [active, inactive, on_leave] }
+      responses:
+        '201':
+          description: Employee created
+          content:
+            application/json:
+              example:
+                success: true
+                message: Employee created successfully.
+                data: { id: 2, name: Alex Smith, email: alex.smith@example.test, phone: '03001234567', designation: Software Engineer, joining_date: '2025-02-01', salary: '95000.00', employment_status: active, department: { id: 1, name: Engineering, description: Software development and engineering. } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /employees/{employee}:
+    parameters:
+      - name: employee
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      tags: [Employees]
+      summary: Get one employee
+      responses:
+        '200':
+          description: Employee resource returned
+          content:
+            application/json:
+              example:
+                success: true
+                message: Employee retrieved successfully.
+                data: { id: 1, name: BE24 Sample Employee, email: employee@be24.test, designation: Software Engineer, joining_date: '2024-01-15', salary: '85000.00', employment_status: active, department: { id: 1, name: Engineering, description: Software development and engineering. } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Employees]
+      summary: Replace employee fields
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, phone, department_id, designation]
+              properties:
+                name: { type: string, maxLength: 255 }
+                email: { type: string, format: email }
+                phone: { type: [string, 'null'], maxLength: 30 }
+                department_id: { type: integer }
+                designation: { type: string, maxLength: 100 }
+                joining_date: { type: [string, 'null'], format: date }
+                salary: { type: [number, 'null'], minimum: 0 }
+                employment_status: { type: string, enum: [active, inactive, on_leave] }
+      responses:
+        '200':
+          description: Employee updated
+          content:
+            application/json:
+              example:
+                success: true
+                message: Employee updated successfully.
+                data: { id: 1, name: BE24 Sample Employee, email: employee@be24.test, designation: Software Engineer, joining_date: '2024-01-15', salary: '85000.00', employment_status: active, department: { id: 1, name: Engineering, description: Software development and engineering. } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    patch:
+      tags: [Employees]
+      summary: Partially update an employee
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 255 }
+                email: { type: string, format: email }
+                phone: { type: [string, 'null'], maxLength: 30 }
+                department_id: { type: integer }
+                designation: { type: string, maxLength: 100 }
+                joining_date: { type: [string, 'null'], format: date }
+                salary: { type: [number, 'null'], minimum: 0 }
+                employment_status: { type: string, enum: [active, inactive, on_leave] }
+      responses:
+        '200':
+          description: Employee updated
+          content:
+            application/json:
+              example:
+                success: true
+                message: Employee updated successfully.
+                data: { id: 1, name: BE24 Sample Employee, email: employee@be24.test, designation: Software Engineer, joining_date: '2024-01-15', salary: '85000.00', employment_status: active, department: { id: 1, name: Engineering, description: Software development and engineering. } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Employees]
+      summary: Delete an employee
+      responses:
+        '200':
+          description: Employee deleted
+          content:
+            application/json:
+              example: { success: true, message: 'Employee deleted successfully.', data: null }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /departments:
+    get:
+      tags: [Departments]
+      summary: List departments
+      responses:
+        '200':
+          description: Paginated department resources
+          content:
+            application/json:
+              example:
+                success: true
+                message: Departments retrieved successfully.
+                data: [{ id: 1, name: Engineering, description: Software development and engineering. }]
+                links: { first: 'http://127.0.0.1:8026/api/v1/departments?page=1', last: 'http://127.0.0.1:8026/api/v1/departments?page=1', prev: null, next: null }
+                meta: { current_page: 1, from: 1, last_page: 1, path: 'http://127.0.0.1:8026/api/v1/departments', per_page: 10, to: 1, total: 1 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /departments/{department}:
+    parameters:
+      - name: department
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      tags: [Departments]
+      summary: Get one department
+      responses:
+        '200':
+          description: Department resource returned
+          content:
+            application/json:
+              example: { success: true, message: 'Department retrieved successfully.', data: { id: 1, name: Engineering, description: Software development and engineering. } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /departments/{department}/employees:
+    parameters:
+      - name: department
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      tags: [Departments]
+      summary: List employees in a department
+      responses:
+        '200':
+          description: Paginated employee resources
+          content:
+            application/json:
+              example:
+                success: true
+                message: Department employees retrieved successfully.
+                data: [{ id: 1, name: BE24 Sample Employee, email: employee@be24.test, designation: Software Engineer, joining_date: '2024-01-15', salary: '85000.00', employment_status: active, department: { id: 1, name: Engineering, description: Software development and engineering. } }]
+                links: { first: 'http://127.0.0.1:8026/api/v1/departments/1/employees?page=1', last: 'http://127.0.0.1:8026/api/v1/departments/1/employees?page=1', prev: null, next: null }
+                meta: { current_page: 1, from: 1, last_page: 1, path: 'http://127.0.0.1:8026/api/v1/departments/1/employees', per_page: 10, to: 1, total: 1 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Sanctum token
+  responses:
+    Unauthorized:
+      description: Missing, invalid, expired, or revoked bearer token
+      content:
+        application/json:
+          example: { success: false, message: 'Unauthenticated. A valid bearer token is required.', errors: [] }
+    Forbidden:
+      description: Authenticated user or token does not have permission
+      content:
+        application/json:
+          example: { success: false, message: 'This action is not authorized.', errors: [] }
+    NotFound:
+      description: Requested resource was not found
+      content:
+        application/json:
+          example: { success: false, message: 'The requested resource was not found.', errors: [] }
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          example:
+            success: false
+            message: The given data was invalid.
+            errors:
+              per_page: [The per page field must not be greater than 100.]
